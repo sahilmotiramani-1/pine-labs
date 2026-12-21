@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GPay x Pine Labs – Campaign Dashboard</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mut:#68707a;--line:#e3e6ea;--acc:#1a73e8}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:16px 24px;background:var(--card);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+h1{font-size:18px;margin:0}main{padding:20px 24px;max-width:1500px;margin:auto}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.tile,.panel{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
+.tile b{display:block;font-size:26px}.tile span{color:var(--mut);font-size:12px}
+.grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;margin-bottom:16px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+h2{font-size:13px;margin:0 0 10px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.bars{display:flex;align-items:flex-end;gap:3px;height:110px}.bars div{flex:1;background:var(--acc);min-width:4px;border-radius:2px 2px 0 0}
+.row{display:flex;align-items:center;gap:8px;margin:5px 0}.row i{flex:1;height:8px;background:#e8f0fe;border-radius:4px;overflow:hidden}
+.row i u{display:block;height:100%;background:var(--acc)}.row small{width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+input,select,button{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:#fff}
+button{background:var(--acc);color:#fff;border-color:var(--acc);cursor:pointer}button.sec{background:#fff;color:var(--ink);border-color:var(--line)}
+.tw{overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{background:#fafbfc;position:sticky;top:0;font-size:12px;color:var(--mut)}
+.pill{padding:2px 8px;border-radius:10px;background:#eef0f3;font-size:12px}.SUBMITTED{background:#e6f4ea;color:#137333}
+.STOREFRONT_FAILED,.DEVICE_IMG_FAILED{background:#fce8e6;color:#c5221f}.NO_TENT_REQUIRED{background:#fef7e0;color:#b06000}
+a{color:var(--acc)}.pg{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px}
+</style></head><body>
+<header><h1>GPay × Pine Labs – Campaign Dashboard</h1><div><a href="https://drive.google.com/drive/folders/1zxLCyjeclzVbGSPKOe6TobO0RyG6O6cm" target="_blank" rel="noopener"><button class="sec" type="button">📁 Open Drive folder</button></a> <button class="sec" id="refresh">Refresh</button> <button id="export">Export CSV</button></div></header>
+<main>
+<div class="tiles" id="tiles"></div>
+<div class="grid">
+ <div class="panel"><h2>Submissions per day</h2><div class="bars" id="daily"></div><small id="dailyRange" style="color:var(--mut)"></small></div>
+ <div class="panel"><h2>By status</h2><div id="status"></div></div>
+ <div class="panel"><h2>By device type</h2><div id="device"></div></div>
+</div>
+<div class="filters">
+ <input id="q" placeholder="Search POS, mobile, store, emp ID">
+ <select id="f_status"><option value="">All statuses</option><option>SUBMITTED</option><option>NO_TENT_REQUIRED</option><option>STOREFRONT_FAILED</option><option>DEVICE_IMG_FAILED</option></select>
+ <select id="f_role"><option value="">All roles</option><option>Merchant</option><option>Employee</option></select>
+ <input type="date" id="from"><input type="date" id="to"><button id="apply">Apply</button>
+</div>
+<div class="tw"><table><thead><tr>
+<th>Date</th><th>Status</th><th>Role</th><th>Mobile</th><th>POS ID</th><th>Store</th><th>Device</th><th>Employee</th><th>Tent</th><th>Storefront photo</th><th>Device photo</th>
+</tr></thead><tbody id="rows"></tbody></table></div>
+<div class="pg"><button class="sec" id="prev">Prev</button><span id="pginfo"></span><button class="sec" id="next">Next</button></div>
+</main>
+<script>
+// ---- CONFIG: set to the ENP base URL that serves pinelabs_gpay (no trailing slash) ----
+const API_BASE='https://enterprise-service.hellohaptik.com/integration/pinelabs_gpay/dashboard';
+const KEY=(new URLSearchParams(location.search).get('key')||sessionStorage.getItem('gk')||prompt('Dashboard key')||'').trim();
+sessionStorage.setItem('gk',KEY);history.replaceState(null,'',location.pathname);
+const api=(path,q)=>fetch(API_BASE+path+'?'+q,{headers:{'X-Dashboard-Key':KEY}});
+let page=1,pages=1;
+const $=i=>document.getElementById(i);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function qs(extra){const p=new URLSearchParams({q:$('q').value,status:$('f_status').value,role:$('f_role').value,from:$('from').value,to:$('to').value,...extra});
+ for(const[k,v]of[...p])if(!v)p.delete(k);return p.toString()}
+function bars(el,obj){const m=Math.max(1,...Object.values(obj));el.innerHTML=Object.entries(obj).map(([k,v])=>`<div class="row"><small title="${esc(k)}">${esc(k)}</small><i><u style="width:${v/m*100}%"></u></i><b>${v}</b></div>`).join('')||'<small>No data</small>'}
+function img(l,k,orig){
+ const x=(l.drive||{})[k],out=[];
+ if(x&&x.link)out.push(`<a href="${esc(x.link)}" target="_blank" rel="noopener">Drive ↗</a>`);
+ else if(x&&x.error)out.push('<span title="'+esc(x.error)+'">Drive upload failed</span>');
+ else if(orig)out.push('<span>Drive: pending…</span>');
+ if(orig&&/^https?:/.test(orig)){
+  const left=3*864e5-(Date.now()-new Date(l.created_at).getTime());
+  out.push(left>0?`<a href="${esc(orig)}" target="_blank" rel="noopener" title="S3 link, expires in ~${Math.max(1,Math.ceil(left/36e5))}h">S3 ↗</a>`:'<span style="color:var(--mut)" title="S3 link valid for 3 days">S3 expired</span>')}
+ return out.join(' · ')||'–'}
+async function load(){
+ const r=await api('/data/',qs({page}));if(!r.ok){sessionStorage.removeItem('gk');document.body.innerHTML='<p style="padding:24px">Access denied or API unreachable. Reload and enter the correct key.</p>';return}
+ const d=await r.json(),s=d.stats;pages=Math.max(1,Math.ceil(d.total/d.page_size));
+ $('tiles').innerHTML=[['Total entries',s.total],['Submitted',s.by_status.SUBMITTED||0],['Tent cards',s.tent_cards],['Merchants',s.by_role.Merchant||0],['Employees',s.by_role.Employee||0],['Failed photos',(s.by_status.STOREFRONT_FAILED||0)+(s.by_status.DEVICE_IMG_FAILED||0)]]
+  .map(([l,v])=>`<div class="tile"><b>${v}</b><span>${l}</span></div>`).join('');
+ const days=Object.entries(s.daily),m=Math.max(1,...days.map(x=>x[1]));
+ $('daily').innerHTML=days.map(([k,v])=>`<div title="${k}: ${v}" style="height:${v/m*100}%"></div>`).join('');
+ $('dailyRange').textContent=days.length?days[0][0]+' → '+days[days.length-1][0]:'';
+ bars($('status'),s.by_status);bars($('device'),s.by_device_type);
+ $('rows').innerHTML=d.leads.map(l=>`<tr><td>${esc((l.created_at||'').replace('T',' ').slice(0,16))}</td>
+ <td><span class="pill ${esc(l.status)}">${esc(l.status)}</span></td><td>${esc(l.role)}</td><td>${esc(l.mobile)}</td><td>${esc(l.pos_id)}</td>
+ <td title="${esc(l.store_address)}">${esc(l.store_name)}</td><td>${esc(l.device_type)}</td><td>${esc(l.emp_name||l.emp_id||l.emp_email||'')}</td>
+ <td>${esc(l.tent_required)}${l.tent_count?' ('+esc(l.tent_count)+')':''}</td><td>${img(l,'storefront',l.storefront_img)}</td><td>${img(l,'device',l.device_tent_img)}</td></tr>`).join('')
+  ||'<tr><td colspan="11" style="text-align:center;color:var(--mut)">No entries</td></tr>';
+ $('pginfo').textContent=`Page ${page} of ${pages} · ${d.total} entries`;
+}
+$('apply').onclick=()=>{page=1;load()};$('refresh').onclick=load;
+$('prev').onclick=()=>{if(page>1){page--;load()}};$('next').onclick=()=>{if(page<pages){page++;load()}};
+$('q').onkeydown=e=>{if(e.key==='Enter'){page=1;load()}};
+$('export').onclick=async()=>{const r=await api('/export/',qs({}));if(!r.ok)return alert('Export failed');
+ const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='pinelabs_gpay_leads.csv';a.click()};
+load();
+</script></body></html>
