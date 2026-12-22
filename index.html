@@ -30,15 +30,20 @@ dialog{border:1px solid var(--line);border-radius:10px;padding:20px;width:min(38
 dialog h3{margin:0 0 4px;font-size:16px}dialog p{margin:0 0 12px;color:var(--mut);font-size:13px}dialog input{width:100%}
 dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}#verr{color:#c5221f;font-size:12px;min-height:16px;margin-top:6px}
 a{color:var(--acc)}.pg{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px}
+.tabs{display:flex;gap:4px;padding:0 24px;background:var(--card);border-bottom:1px solid var(--line)}.tab{background:none;color:var(--mut);border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 14px;font-weight:600}.tab.on{color:var(--acc);border-bottom-color:var(--acc)}.pagev{display:none}.pagev.on{display:block}
 </style></head><body>
 <header><h1>GPay × Pine Labs – Campaign Dashboard</h1><div><a href="https://drive.google.com/drive/folders/1zxLCyjeclzVbGSPKOe6TobO0RyG6O6cm" target="_blank" rel="noopener"><button class="sec" type="button">📁 Open Drive folder</button></a> <button class="sec" id="refresh">Refresh</button> <button class="sec" id="delsel" disabled style="color:#c5221f;border-color:#c5221f">Delete selected (0)</button> <button id="export">Export CSV</button></div></header>
+<nav class="tabs"><button class="tab on" data-p="p1">Overview</button><button class="tab" data-p="p2">Submissions table</button></nav>
 <main>
+<section class="pagev on" id="p1">
 <div class="tiles" id="tiles"></div>
 <div class="grid">
  <div class="panel"><h2>Submissions per day</h2><div class="bars" id="daily"></div><small id="dailyRange" style="color:var(--mut)"></small></div>
  <div class="panel"><h2>By status</h2><div id="status"></div></div>
  <div class="panel"><h2>By device type</h2><div id="device"></div></div>
 </div>
+</section>
+<section class="pagev" id="p2">
 <div class="filters">
  <input id="q" placeholder="Search phone, POS ID, submission ID, employee">
  <select id="f_status"><option value="">All statuses</option><option>SUBMITTED</option><option>NO_TENT_REQUIRED</option><option>SELFIE_FAILED</option><option>SELFIE_NOT_PROVIDED</option><option>COUNT_NOT_PROVIDED</option></select>
@@ -53,6 +58,7 @@ a{color:var(--acc)}.pg{display:flex;gap:8px;align-items:center;justify-content:f
  <input id="vcode" placeholder="Voucher code" maxlength="50" autocomplete="off"><div id="verr"></div>
  <div class="btns"><button class="sec" id="vcancel" type="button">Cancel</button><button id="vsend" type="button">Accept &amp; send</button></div></dialog>
 <div class="pg"><button class="sec" id="prev">Prev</button><span id="pginfo"></span><button class="sec" id="next">Next</button></div>
+</section>
 </main>
 <script>
 // ---- CONFIG: set to the ENP base URL that serves pinelabs_gpay (no trailing slash) ----
@@ -145,5 +151,8 @@ $('prev').onclick=()=>{if(page>1){page--;load()}};$('next').onclick=()=>{if(page
 $('q').onkeydown=e=>{if(e.key==='Enter'){page=1;load()}};
 $('export').onclick=async()=>{const r=await api('/export/',qs({}));if(!r.ok)return alert('Export failed');
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='pinelabs_gpay_leads.csv';a.click()};
+function showTab(p){document.querySelectorAll('.pagev').forEach(e=>e.classList.toggle('on',e.id===p));document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.p===p));sessionStorage.setItem('gtab',p)}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>showTab(b.dataset.p));
+showTab(sessionStorage.getItem('gtab')||'p1');
 load();
 </script></body></html>
