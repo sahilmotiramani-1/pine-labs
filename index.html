@@ -31,7 +31,7 @@ dialog h3{margin:0 0 4px;font-size:16px}dialog p{margin:0 0 12px;color:var(--mut
 dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}#verr{color:#c5221f;font-size:12px;min-height:16px;margin-top:6px}
 a{color:var(--acc)}.pg{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px}
 </style></head><body>
-<header><h1>GPay × Pine Labs – Campaign Dashboard</h1><div><a href="https://drive.google.com/drive/folders/1zxLCyjeclzVbGSPKOe6TobO0RyG6O6cm" target="_blank" rel="noopener"><button class="sec" type="button">📁 Open Drive folder</button></a> <button class="sec" id="refresh">Refresh</button> <button id="export">Export CSV</button></div></header>
+<header><h1>GPay × Pine Labs – Campaign Dashboard</h1><div><a href="https://drive.google.com/drive/folders/1zxLCyjeclzVbGSPKOe6TobO0RyG6O6cm" target="_blank" rel="noopener"><button class="sec" type="button">📁 Open Drive folder</button></a> <button class="sec" id="refresh">Refresh</button> <button class="sec" id="delsel" disabled style="color:#c5221f;border-color:#c5221f">Delete selected (0)</button> <button id="export">Export CSV</button></div></header>
 <main>
 <div class="tiles" id="tiles"></div>
 <div class="grid">
@@ -40,14 +40,14 @@ a{color:var(--acc)}.pg{display:flex;gap:8px;align-items:center;justify-content:f
  <div class="panel"><h2>By device type</h2><div id="device"></div></div>
 </div>
 <div class="filters">
- <input id="q" placeholder="Search POS, mobile, store, emp ID">
+ <input id="q" placeholder="Search phone, POS ID, submission ID, employee">
  <select id="f_status"><option value="">All statuses</option><option>SUBMITTED</option><option>NO_TENT_REQUIRED</option><option>SELFIE_FAILED</option><option>SELFIE_NOT_PROVIDED</option><option>COUNT_NOT_PROVIDED</option></select>
  <select id="f_decision"><option value="">All reviews</option><option>Pending</option><option>Accepted</option><option>Rejected</option></select>
  <select id="f_role"><option value="">All roles</option><option>Merchant</option><option>Employee</option></select>
  <input type="date" id="from"><input type="date" id="to"><button id="apply">Apply</button>
 </div>
 <div class="tw"><table><thead><tr>
-<th>Date</th><th>Status</th><th>Role</th><th>Mobile</th><th>POS ID</th><th>Store</th><th>Device type</th><th>Employee</th><th>Tent card</th><th>POS count</th><th>Selfie photo</th><th>Review</th>
+<th><input type="checkbox" id="selall" title="Select all on page"></th><th>Phone</th><th>POS ID</th><th>Submitted On</th><th>Submission ID</th><th>Tent Card Status</th><th>POS Count</th><th>Selfie Image URL</th><th>Selfie Drive Link</th><th>Type</th><th>Employee Mobile</th><th>Employee ID</th><th>Employee Name</th><th>Employee Email</th><th>Employee Verified Via</th><th>Drive Copy Status</th><th>Voucher ID</th><th>Notification Status</th><th>Lead Status</th><th>Tent Required</th><th>Device Type</th><th>Actions</th>
 </tr></thead><tbody id="rows"></tbody></table></div>
 <dialog id="vd"><h3>Accept submission</h3><p>Submission <b id="vsid"></b>. Enter the voucher code. It is sent to the user on WhatsApp.</p>
  <input id="vcode" placeholder="Voucher code" maxlength="50" autocomplete="off"><div id="verr"></div>
@@ -75,27 +75,38 @@ function img(l,orig){
   const left=3*864e5-(Date.now()-new Date(l.created_at).getTime());
   out.push(left>0?`<a href="${esc(orig)}" target="_blank" rel="noopener" title="S3 link, expires in ~${Math.max(1,Math.ceil(left/36e5))}h">S3 ↗</a>`:'<span style="color:var(--mut)" title="S3 link valid for 3 days">S3 expired</span>')}
  return out.join(' · ')||'–'}
-function review(l){
- if(l.decision){const n=l.notification_status||'';
-  return `<span class="pill ${esc(l.decision)}">${esc(l.decision)}</span>${l.voucher_id?` <b>${esc(l.voucher_id)}</b>`:''}`
-   +(n?`<small class="note${/^(FAILED|RETRY)/.test(n)?' bad':''}">WhatsApp: ${esc(n)}</small>`:'')}
- if(l.status==='SUBMITTED'&&l.submission_id)
-  return `<button class="act" data-act="accept" data-id="${esc(l.submission_id)}">Accept</button><button class="act rej" data-act="reject" data-id="${esc(l.submission_id)}">Reject</button>`;
- return '–'}
+function notif(l){const n=l.notification_status||'';if(!n)return '–';
+ return `<span class="${/^FAILED/.test(n)?'bad':''}">${esc(n)}</span>`}
+function actions(l){const id=esc(l.submission_id);let h='';
+ if(!l.decision&&l.status==='SUBMITTED')h+=`<button class="act" data-act="accept" data-id="${id}">Accept</button><button class="act rej" data-act="reject" data-id="${id}">Reject</button>`;
+ if(l.decision&&/^FAILED/.test(l.notification_status||''))h+=`<button class="act" data-act="resend" data-id="${id}">Resend</button>`;
+ return h+`<button class="act rej" data-act="delete" data-id="${id}">Delete</button>`}
 const ERR={already_decided:'This submission was already reviewed.',not_found:'Submission not found.',not_eligible:'Only submitted entries can be reviewed.',
  voucher_invalid:'Voucher code can only have letters, numbers, spaces, - and _ (max 50).',voucher_required:'Enter the voucher code.',
- sheet_unreachable:'Could not reach the sheet. Nothing was sent – please try again.',interakt_not_configured:'WhatsApp sending is not set up in the sheet script.',
- sheet_webhook_not_configured:'Server is not configured for reviews yet.',forbidden:'Access denied.'};
+ interakt_not_configured:'WhatsApp sending is not configured on the server.',not_resendable:'Nothing to resend for this entry.',
+ forbidden:'Access denied.'};
 async function decide(id,decision,voucher){
  try{const r=await fetch(API_BASE+'/decision/',{method:'POST',headers:{'X-Dashboard-Key':KEY,'Content-Type':'application/json'},
    body:JSON.stringify({submission_id:id,decision,voucher_id:voucher})});
   const d=await r.json().catch(()=>({}));
-  if(r.ok&&d.ok){load();return null}
+  if(r.ok&&d.ok){load();if(d.notification_sent===false)alert('Saved, but the WhatsApp message failed: '+d.notification_status+'\nUse Resend to retry.');return null}
   if(d.error==='already_decided')load();
   return ERR[d.error]||'Something went wrong. Please try again.'}
  catch(e){return 'Could not reach the server. Please try again.'}}
 let pendingId=null;
+async function del(ids){if(!ids.length)return;
+ if(!confirm('Permanently delete '+ids.length+' submission(s)? This cannot be undone.'))return;
+ try{const r=await fetch(API_BASE+'/delete/',{method:'POST',headers:{'X-Dashboard-Key':KEY,'Content-Type':'application/json'},body:JSON.stringify({submission_ids:ids})});
+  const d=await r.json().catch(()=>({}));if(r.ok&&d.ok)load();else alert('Delete failed.')}catch(e){alert('Could not reach the server.')}}
+function updDel(){const n=document.querySelectorAll('.sel:checked').length;$('delsel').textContent='Delete selected ('+n+')';$('delsel').disabled=!n}
+$('selall').onchange=e=>{document.querySelectorAll('.sel').forEach(c=>c.checked=e.target.checked);updDel()};
+document.addEventListener('change',e=>{if(e.target.classList&&e.target.classList.contains('sel'))updDel()});
+$('delsel').onclick=()=>del([...document.querySelectorAll('.sel:checked')].map(c=>c.dataset.id));
 $('rows').onclick=async e=>{const b=e.target.closest('button[data-act]');if(!b)return;const id=b.dataset.id;
+ if(b.dataset.act==='delete')return del([id]);
+ if(b.dataset.act==='resend'){b.disabled=true;try{const r=await fetch(API_BASE+'/decision/',{method:'POST',headers:{'X-Dashboard-Key':KEY,'Content-Type':'application/json'},body:JSON.stringify({submission_id:id,action:'resend'})});
+   const d=await r.json().catch(()=>({}));if(!(r.ok&&d.ok))alert(ERR[d.error]||'Resend failed.');else if(d.notification_sent===false)alert('Still failing: '+d.notification_status)}catch(x){alert('Could not reach the server.')}
+  load();return}
  if(b.dataset.act==='accept'){pendingId=id;$('vsid').textContent=id;$('vcode').value='';$('verr').textContent='';$('vd').showModal();$('vcode').focus()}
  else if(confirm('Reject submission '+id+'?\nA rejection message will be sent to the user on WhatsApp.')){
   b.disabled=true;const err=await decide(id,'Rejected','');if(err){alert(err);b.disabled=false}}};
@@ -114,11 +125,19 @@ async function load(){
  $('daily').innerHTML=days.map(([k,v])=>`<div title="${k}: ${v}" style="height:${v/m*100}%"></div>`).join('');
  $('dailyRange').textContent=days.length?days[0][0]+' → '+days[days.length-1][0]:'';
  bars($('status'),s.by_status);bars($('device'),s.by_device_type);
- $('rows').innerHTML=d.leads.map(l=>`<tr><td>${esc((l.created_at||'').replace('T',' ').slice(0,16))}</td>
- <td><span class="pill ${esc(l.status)}">${esc(l.status)}</span></td><td>${esc(l.role)}</td><td>${esc(l.mobile)}</td><td>${esc(l.pos_id)}</td>
- <td title="${esc(l.store_address)}">${esc(l.store_name)}</td><td>${esc(l.device_type)}</td><td>${esc(l.emp_name||l.emp_id||l.emp_email||'')}</td>
- <td>${esc(l.tent_required)}</td><td>${esc(l.pos_count)}</td><td>${img(l,l.device_tent_img)}</td><td>${review(l)}</td></tr>`).join('')
-  ||'<tr><td colspan="12" style="text-align:center;color:var(--mut)">No entries</td></tr>';
+ $('rows').innerHTML=d.leads.map(l=>{const dv=(l.drive||{}).selfie||{},orig=l.device_tent_img||'';
+  const dstat=dv.link?'DONE':dv.error?'FAILED':orig?'PENDING':'';
+  return `<tr><td><input type="checkbox" class="sel" data-id="${esc(l.submission_id)}"></td><td>${esc(l.mobile)}</td><td>${esc(l.pos_id)}</td>
+ <td>${esc((l.created_at||'').replace('T',' ').slice(0,16))}</td><td>${esc(l.submission_id)}</td>
+ <td>${l.decision?`<span class="pill ${esc(l.decision)}">${esc(l.decision)}</span>`:'<span class="pill">Pending</span>'}</td><td>${esc(l.pos_count)}</td>
+ <td>${/^https?:/.test(orig)?`<a href="${esc(orig)}" target="_blank" rel="noopener">Open ↗</a>`:esc(orig)}</td>
+ <td>${dv.link?`<a href="${esc(dv.link)}" target="_blank" rel="noopener">Drive ↗</a>`:'–'}</td>
+ <td>${esc(l.role)}</td><td>${esc(l.emp_mobile)}</td><td>${esc(l.emp_id)}</td><td>${esc(l.emp_name)}</td><td>${esc(l.emp_email)}</td><td>${esc(l.emp_verify_method)}</td>
+ <td title="${esc(dv.error||'')}">${esc(dstat)}</td><td>${esc(l.voucher_id)}</td>
+ <td>${notif(l)}</td><td><span class="pill ${esc(l.status)}">${esc(l.status)}</span></td><td>${esc(l.tent_required)}</td><td>${esc(l.device_type)}</td>
+ <td>${actions(l)}</td></tr>`}).join('')
+  ||'<tr><td colspan="23" style="text-align:center;color:var(--mut)">No entries</td></tr>';
+ $('selall').checked=false;updDel();
  $('pginfo').textContent=`Page ${page} of ${pages} · ${d.total} entries`;
 }
 $('apply').onclick=()=>{page=1;load()};$('refresh').onclick=load;
